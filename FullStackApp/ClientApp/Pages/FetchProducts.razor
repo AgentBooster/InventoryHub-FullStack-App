@@ -1,0 +1,108 @@
+@page "/fetchproducts"
+@inject HttpClient Http
+@using System.Text.Json
+
+<h3>Lista de productos (Inventario)</h3>
+
+@if (errorMessage != null)
+{
+    <div class="alert alert-danger" style="color:red; font-weight:bold;">Error: @errorMessage</div>
+}
+else if (products == null)
+{
+    <p><em>Cargando inventario desde el backend...</em></p>
+}
+else
+{
+    <table class="table" style="width:100%; text-align:left; border-collapse: collapse;">
+        <thead>
+            <tr style="border-bottom: 2px solid #ccc;">
+                <th>ID</th>
+                <th>Nombre</th>
+                <th>Precio</th>
+                <th>Stock</th>
+                <th>Categoría</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var product in products)
+            {
+                <tr style="border-bottom: 1px solid #eee;">
+                    <td>@product.Id</td>
+                    <td>@product.Name</td>
+                    <td>$@product.Price</td>
+                    <td>@product.Stock</td>
+                    <td>@(product.Category?.Name ?? "N/A")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private Product[]? products;
+    private string? errorMessage;
+
+    // Optimización de rendimiento: Caché en memoria del lado cliente para evitar llamadas redundantes (Actividad 4)
+    private static Product[]? cachedProducts;
+    private static DateTime cacheTimestamp;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Revisar caché del cliente antes de hacer la petición HTTP para evitar redundancia
+        if (cachedProducts != null && (DateTime.Now - cacheTimestamp).TotalMinutes < 5)
+        {
+            products = cachedProducts;
+            return;
+        }
+
+        try
+        {
+            // Corrección de ruta del endpoint y prevención de CORS (Actividad 2)
+            var response = await Http.GetAsync("/api/productlist");
+            response.EnsureSuccessStatusCode();
+            
+            var json = await response.Content.ReadAsStringAsync();
+            
+            // Opciones de deserialización tolerantes a variaciones JSON (Actividad 3)
+            var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+            
+            // Uso de bloque try/catch implícito para resolver excepciones de JSON malformado
+            products = JsonSerializer.Deserialize<Product[]>(json, options);
+            
+            if (products != null)
+            {
+                cachedProducts = products;
+                cacheTimestamp = DateTime.Now;
+            }
+        }
+        catch (HttpRequestException ex)
+        {
+            errorMessage = $"Error de red de la API. Verifica que la ServerApp está corriendo y que los CORS están habilitados. Detalle: {ex.Message}";
+        }
+        catch (JsonException ex)
+        {
+            errorMessage = $"Estructura de datos JSON malformada recibida del servidor. Detalle: {ex.Message}";
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error inesperado al cargar productos. Detalle: {ex.Message}";
+        }
+    }
+
+    // Estructuras de modelo para mapear la respuesta JSON (Actividad 3)
+    public class Category
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = string.Empty;
+    }
+
+    public class Product
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public double Price { get; set; }
+        public int Stock { get; set; }
+        public Category? Category { get; set; }
+    }
+}
